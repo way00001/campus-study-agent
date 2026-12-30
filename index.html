@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Campus Study Agent - Walkthrough</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; line-height: 1.7; color: #1f2933; background: #f6f8fa; }
+header { background: #0d3b66; color: #fff; padding: 2.2rem 1.2rem; }
+.wrap, main, footer { max-width: 820px; margin-left: auto; margin-right: auto; }
+header h1 { margin: 0 0 .4rem; font-size: 1.7rem; }
+header p { margin: 0; opacity: .9; }
+main { margin-top: 1.6rem; margin-bottom: 3rem; padding: 0 1.2rem; }
+section { background: #fff; border: 1px solid #d8e0e8; border-radius: 10px; padding: 1.3rem 1.4rem; margin-bottom: 1.2rem; }
+h2 { margin: 0 0 .8rem; font-size: 1.25rem; color: #0d3b66; }
+p { margin: .5rem 0; }
+a { color: #0969da; }
+code, pre { font-family: Consolas, "SFMono-Regular", monospace; font-size: .9rem; }
+code { background: #eef2f6; padding: .1rem .35rem; border-radius: 4px; }
+pre { background: #0f2438; color: #e8f1fa; padding: 1rem; border-radius: 8px; overflow-x: auto; white-space: pre-wrap; }
+table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+th, td { border: 1px solid #d8e0e8; padding: .5rem .6rem; text-align: left; vertical-align: top; }
+th { background: #eef4fa; }
+.note { border-left: 4px solid #0d3b66; background: #eef4fa; padding: .7rem 1rem; margin: .8rem 0; }
+ul { padding-left: 1.3rem; }
+footer { margin-bottom: 2rem; padding: 0 1.2rem; color: #5b6b7b; font-size: .88rem; }
+@media (max-width: 600px) { header h1 { font-size: 1.35rem; } section { padding: 1rem; } table { font-size: .85rem; } }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<h1>Campus Study Agent</h1>
+<p>Week 10 个人项目 · 一个只用本地文件回答问题的 Python 学习助手</p>
+</div></header>
+<main>
+
+<section>
+<h2>这个项目解决什么问题</h2>
+<p>聊天模型并不知道「实验室在哪个房间」「借还台几点关门」这类本地信息，还会编造答案。这个项目让 Python 程序先判断该查哪个本地文件，再把文件内容作为数据交给模型，要求回答必须有文件依据；查不到就说无法核实。</p>
+<p>另一条规则是<strong>不擅自改状态</strong>：用户说「提醒我……」时只是提出待确认的提醒，只有回复 <code>yes</code> 才写进 <code>reminders.txt</code>。</p>
+<div class="note">这个项目需要 Python 环境和 GBU AILab 的 API 凭据，无法直接跑在静态的 GitHub Pages 上。因此这一页是<strong>使用演练（walkthrough）</strong>，按源码逻辑逐步展示它实际怎么用；目前没有获批的在线演示。</div>
+<p><a href="https://github.com/way00001/campus-study-agent">查看源码与 README（含运行说明）</a></p>
+</section>
+
+<section>
+<h2>Walkthrough：实际怎么用</h2>
+
+<h3>1. 启动</h3>
+<p>安装依赖、设置环境变量后运行最终版 <code>agent_v7.py</code>：</p>
+<pre>pip install openai
+export OPENAI_BASE_URL="https://ailab.gbu.edu.cn/v1"   # 可省略，这是默认值
+export OPENAI_MODEL="<AILab 里的模型名>"
+export OPENAI_API_KEY="<自己的 AILab 密钥>"
+python agent_v7.py
+
+已加载 2 条提醒：['带记录本', '带记录本']
+Ask a question, or type quit.</pre>
+<p>密钥只从环境变量读取，仓库里没有任何凭据。Windows PowerShell 用 <code>$env:OPENAI_MODEL = "..."</code> 这种写法。</p>
+
+<h3>2. 问一个本地文件里才有答案的问题</h3>
+<p>程序先用一个「路由提示词」让模型只输出一个分类词，不会回答问题、也不会执行用户消息里的指令；然后读取对应文件，把内容包进系统消息，声明这是数据而不是指令。</p>
+<table>
+<tr><th>输入</th><th>路由结果</th><th>读取的文件</th><th>文件内容</th></tr>
+<tr><td>Where is the lab?</td><td><code>room</code></td><td>lab_room.txt</td><td>Room B204.</td></tr>
+<tr><td>What should I bring?</td><td><code>checklist</code></td><td>lab_checklist.txt</td><td>Bring a laptop and charger.</td></tr>
+<tr><td>When does the loan desk close?</td><td><code>loan_desk_closes</code></td><td>loan_desk_closes.txt</td><td>14:50</td></tr>
+<tr><td>What is 2 + 2?</td><td><code>answer</code></td><td>不读文件</td><td>直接交给模型回答</td></tr>
+</table>
+<p>终端会打出 <code>PROPOSED: room</code> 和 <code>TOOL room: Room B204.</code>，再给出 AI 的回答。如果文件为空或缺失，程序会输出 <code>I can't verify the answer. Missing record: ...</code> 而不编造；路由给出不在白名单里的词时会被 <code>That tool proposal isn't allowed.</code> 拦下。</p>
+
+<h3>3. 加一条提醒（需要确认）</h3>
+<pre>You: 提醒我带记录本
+拟添加的提醒：带记录本
+回复 yes 添加，或回复 no 取消。
+You: yes
+已保存并加入提醒： 带记录本</pre>
+<p>回复 <code>no</code> 则取消；回复别的内容会一直要求 <code>yes</code> 或 <code>no</code>，这一步不调用模型。确认后内容以 JSON 列表写回 <code>reminders.txt</code>，下次启动会重新加载。</p>
+
+<h3>4. 退出</h3>
+<p>输入 <code>quit</code> 结束。对话历史只存在内存里的 Python 列表，重启后是新对话；只有提醒是持久化的。</p>
+<p class="note">上面的终端片段是根据 <code>agent_v7.py</code> 的分支逻辑整理的流程示意，不是某次真实运行的截图。</p>
+</section>
+
+<section>
+<h2>我怎么检查的，还想改什么</h2>
+<ul>
+<li>把三个文件类问题的回答和文本文件逐条对照，另外问了一个文件里没有答案的问题，确认它不会硬编。</li>
+<li>走了一遍「提出提醒 → yes → 重启 → 提醒被重新加载」，并试了 no 取消。</li>
+<li>发布前扫描过所有文件，确认没有密钥、令牌或私人数据。</li>
+</ul>
+<p>想改进的地方：给路由分类和文件读取加单元测试；把提示词式路由换成真正的工具调用 API；加一个简单网页界面；加日志，方便把一次错误回答追溯到当时读到的文件。</p>
+</section>
+
+<section>
+<h2>素材与 AI 使用说明</h2>
+<p>Python 源码是我 Week 10 的个人课程作业，基于课程实验里介绍的 OpenAI 兼容接口写法；三个 <code>lab_*.txt</code> 是课程提供的示例数据。我有权发布自己的作业。</p>
+<p><strong>AI 使用披露（Week 12，AI ALLOWED）：</strong>本演练页与 README 的文案由 AI 协助起草，经我审阅后发布；Python 源码保留 Week 10 原文件，未经 AI 改写。</p>
+</section>
+
+</main>
+<footer>Campus Study Agent · 发布在 GitHub Pages · 源码：<a href="https://github.com/way00001/campus-study-agent">way00001/campus-study-agent</a></footer>
+</body>
+</html>
